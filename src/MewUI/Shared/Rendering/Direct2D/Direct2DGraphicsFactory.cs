@@ -1358,6 +1358,50 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
     }
 
+    /// <summary>
+    /// Returns the D3D11 texture behind the window's current flip-model back buffer, so an external
+    /// renderer (video pipeline) can paint into the surface that is about to be presented instead of
+    /// into an offscreen texture this factory would have to sample again.
+    /// </summary>
+    /// <param name="hwnd">The window whose back buffer is wanted.</param>
+    /// <param name="renderTarget">The caller's current render target. It must be this window's target:
+    /// while a context draws into an offscreen surface, handing it the window's buffer would paint
+    /// the external content into a surface that is not this pass.</param>
+    /// <param name="texture">The back-buffer texture; the caller owns the reference and releases it.</param>
+    /// <remarks>
+    /// The reference stays valid until the next present, because the flip model hands the buffer back
+    /// to DXGI at that point.
+    /// </remarks>
+    internal bool TryGetWindowBackBufferTexture(nint hwnd, nint renderTarget, out nint texture)
+    {
+        texture = 0;
+        lock (_rtLock)
+        {
+            if (hwnd == 0 ||
+                !_windowTargets.TryGetValue(hwnd, out var entry) ||
+                !entry.IsSwapChainBacked ||
+                entry.SwapChain == 0 ||
+                entry.RenderTarget != renderTarget)
+            {
+                return false;
+            }
+
+            // flip 模型下 buffer 0 就是当前后备缓冲：Present 之后 DXGI 内部轮换，
+            // GetBuffer(0) 与 IDXGISwapChain3::GetCurrentBackBufferIndex 指向同一块。
+            // 改这里之前先确认两条路径（D2D 目标绑定 / 外部直画）拿到的是同一块。
+            int hr = Dxgi.GetBuffer(entry.SwapChain, 0, D2D1.IID_ID3D11Texture2D, out nint buffer);
+            if (hr < 0 || buffer == 0)
+            {
+                DiagLog.Write($"[D2D] swapchain GetBuffer(texture) failed hr=0x{hr:X8} hwnd=0x{hwnd:X}");
+                texture = 0;
+                return false;
+            }
+
+            texture = buffer;
+            return true;
+        }
+    }
+
     private int PresentCachedWindowTarget(nint hwnd)
     {
         lock (_rtLock)

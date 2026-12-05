@@ -12,7 +12,7 @@ using static Aprillz.MewUI.Rendering.GradientBrushHelper;
 
 namespace Aprillz.MewUI.Rendering.Direct2D;
 
-internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext
+internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITransparentDirtyRectContext, IOpaqueDirtyRectContext, IGroupOpacityContext, IBoundedOpaqueBackdropContext, ITargetSnapshotContext, ITargetReadScopeContext, IExternalPresentTarget
 {
     private const int D2DERR_RECREATE_TARGET = unchecked((int)0x8899000C);
     private const int D2DERR_WRONG_RESOURCE_DOMAIN = unchecked((int)0x88990015);
@@ -316,6 +316,35 @@ internal sealed unsafe class Direct2DGraphicsContext : GraphicsContextBase, ITra
 
     private double _dpiScale;
     public override double DpiScale => _dpiScale;
+
+    /// <summary>
+    /// Hands the window's flip-model back buffer to an external renderer. Only the pass that draws
+    /// the window's own swap-chain target has one; offscreen passes, popup surfaces and the
+    /// HwndRenderTarget path return false and the caller keeps sampling its own texture.
+    /// </summary>
+    public bool TryGetPresentTexture(out nint texture)
+    {
+        texture = 0;
+        if (_hwnd == 0 || _renderTarget == 0 || !_issuedBeginDraw)
+        {
+            return false;
+        }
+
+        return _ownerFactory.TryGetWindowBackBufferTexture(_hwnd, _renderTarget, out texture);
+    }
+
+    /// <summary>
+    /// Submits what this context has queued so far, so an external renderer's writes land after it
+    /// and before the rest of the frame. Legal inside an open BeginDraw block.
+    /// </summary>
+    public void FlushDrawnContent()
+    {
+        if (_renderTarget != 0)
+        {
+            D2D1VTable.Flush((ID2D1RenderTarget*)_renderTarget);
+        }
+    }
+
 
     public override float GlobalAlpha
     {
