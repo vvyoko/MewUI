@@ -1665,6 +1665,23 @@ public partial class Window : ContentControl, ILayoutRoundingHost
         ClearMouseOverState();
     }
 
+    /// <summary>
+    /// When <see langword="true"/>, <see cref="Show"/> creates the surface, lays out and paints the window
+    /// but leaves it off screen; the host reveals it later with <see cref="Reveal"/>.
+    /// </summary>
+    /// <remarks>
+    /// For players: mpv only shows its window after the first frame is configured, so the window's first
+    /// on-screen appearance already contains video. Set this before <see cref="Show"/> (e.g. in the
+    /// application startup callback) when the window must not appear as a black rectangle first.
+    /// </remarks>
+    public bool DeferReveal { get; set; }
+
+    /// <summary>
+    /// Reveals a window whose first presentation was deferred by <see cref="DeferReveal"/>.
+    /// No-op when the window was already revealed.
+    /// </summary>
+    public void Reveal() => _backend?.Reveal();
+
     // Async close state: result observed by CloseAsync, plus the deferral round flags.
     private TaskCompletionSource<bool>? _pendingCloseResult;
     private bool _closeApproved;
