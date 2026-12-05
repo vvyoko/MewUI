@@ -28,6 +28,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
     private nint _hIconBig;
     private bool _initialEraseDone;
     private bool _presented;
+    private bool _revealPending;
+    private bool _revealRequested;
     private double _opacity = 1.0;
     private bool _allowsTransparency;
     private Win32WindowBackdrop? _backdrop;
@@ -105,6 +107,8 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
     {
         if (_presented)
         {
+            // A deferred reveal stays off screen until Window.Reveal: later presents only repaint.
+            if (_revealPending) return;
             User32.ShowWindow(Handle, Window.ShowsWithoutActivation ? ShowWindowCommands.SW_SHOWNA : ShowWindowCommands.SW_SHOW);
             return;
         }
@@ -119,23 +123,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             EnterFullScreen();
         }
 
-        int showCmd;
-        if (Window.IsNonActivatingSurface)
-        {
-            // Non-activating surfaces must not take activation away from the owner window.
-            showCmd = ShowWindowCommands.SW_SHOWNOACTIVATE;
-        }
-        else
-        {
-            bool activate = Window.ShowActivated;
-            showCmd = Window.WindowState switch
-            {
-                // Win32 has no command that maximizes without activating.
-                Controls.WindowState.Maximized => ShowWindowCommands.SW_SHOWMAXIMIZED,
-                Controls.WindowState.Minimized => activate ? ShowWindowCommands.SW_SHOWMINIMIZED : ShowWindowCommands.SW_SHOWMINNOACTIVE,
-                _ => activate ? ShowWindowCommands.SW_SHOW : ShowWindowCommands.SW_SHOWNOACTIVATE,
-            };
-        }
+        int showCmd = ShowCommand();
 
         // Maximize/minimize set the window geometry as part of the reveal, so painting beforehand would
         // paint at the wrong (restored) size. For those, reveal first then force a synchronous paint at
@@ -143,14 +131,84 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         // fully-laid-out content (including Loaded-time changes) with no flash.
         if (showCmd is ShowWindowCommands.SW_SHOWMAXIMIZED or ShowWindowCommands.SW_SHOWMINIMIZED or ShowWindowCommands.SW_SHOWMINNOACTIVE)
         {
+            // The host wants the window to appear already playing (mpv shows its window only after
+            // the first frame is configured): stay hidden and let Window.Reveal decide.
+            if (Window.DeferReveal)
+            {
+                DeferReveal(paint: false);
+                return;
+            }
+
             User32.ShowWindow(Handle, showCmd);
             User32.UpdateWindow(Handle);
         }
         else
         {
+            if (Window.DeferReveal)
+            {
+                DeferReveal(paint: true);
+                return;
+            }
+
             RenderNow();
             User32.ShowWindow(Handle, showCmd);
         }
+    }
+
+    // Leave the window hidden until Host-side Reveal. RenderNow runs host render callbacks synchronously,
+    // so the host may already ask for a reveal from inside that paint: mark pending before painting and
+    // consume the pending request afterwards, otherwise the request would be lost and the window would
+    // never appear.
+    private void DeferReveal(bool paint)
+    {
+        _revealPending = true;
+        if (paint)
+        {
+            RenderNow();
+        }
+
+        if (!_revealRequested) return;
+
+        _revealRequested = false;
+        RevealNow();
+    }
+
+    public void Reveal()
+    {
+        if (_presented && _revealPending)
+        {
+            RevealNow();
+            return;
+        }
+
+        // Called before the first presentation (the render loop paints before Show): show as soon as
+        // PresentSurface runs.
+        _revealRequested = true;
+    }
+
+    private void RevealNow()
+    {
+        _revealPending = false;
+        User32.ShowWindow(Handle, ShowCommand());
+        User32.UpdateWindow(Handle);
+    }
+
+    private int ShowCommand()
+    {
+        if (Window.IsNonActivatingSurface)
+        {
+            // Non-activating surfaces must not take activation away from the owner window.
+            return ShowWindowCommands.SW_SHOWNOACTIVATE;
+        }
+
+        bool activate = Window.ShowActivated;
+        return Window.WindowState switch
+        {
+            // Win32 has no command that maximizes without activating.
+            Controls.WindowState.Maximized => ShowWindowCommands.SW_SHOWMAXIMIZED,
+            Controls.WindowState.Minimized => activate ? ShowWindowCommands.SW_SHOWMINIMIZED : ShowWindowCommands.SW_SHOWMINNOACTIVE,
+            _ => activate ? ShowWindowCommands.SW_SHOW : ShowWindowCommands.SW_SHOWNOACTIVATE,
+        };
     }
 
     public void Hide()
