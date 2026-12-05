@@ -50,18 +50,19 @@ dotnet build src/Vivy/Vivy.csproj -c Release
 - 撞冲突时按「上游的新形态 + Vivy 需要的接缝」重写，别退回旧代码；补丁意图看
   `docs/internal/mewui.md` 的对应行。
 - rebase 完成后回填上表的基线 commit / 版本号，并在 `docs/internal/mewui.md` 追加一条升级记录。
-- `dotnet test` + Release 构建（以及发版前的 AOT publish）是升级的验收条件：
-  MewUI 的窗口 / 渲染 / 输入是宿主整条链路的底座。
+- 升级验收分两轨，见 `docs/internal/mewui.md` 的「升级验收」：**A 补丁审计**逐个判
+  「删除 / 重写 / 保留」；**B Vivy 跟进**只处理上游 API / 行为变化（Release 构建 + 测试 +
+  运行时冒烟）。构建通过不能代替补丁审计通过。
 - `--force-with-lease` 只对 `origin/vivy` 用：那是 Vivy 自己的分支，改写历史是常态。
 
 ## vivy 分支上的提交
 
-| 提交 | 内容 |
-|---|---|
-| `Vivy 集成补丁（重放到 upstream/main）` | 文本描边/阴影、活画视觉、flip 交换链、渲染节拍与诊断、窗口延迟显示/窗口内弹层/NC 缩放带/侧键、`Directory.Build.props` 与本说明，逐条对应 `docs/internal/mewui.md` 的表格 |
-| `Vivy: 外部渲染器直接画交换链后备缓冲` | `IExternalPresentTarget` / `TryGetPresentTexture` / `FlushDrawnContent` |
-| `Vivy: 交换链 3 缓冲，消除外部渲染写后备缓冲的刷新等待` | `bufferCount` 2 → 3（创建与 resize 一致） |
-| `Vivy: 修正交换链注释` | 3 缓冲两条分支共用、直接画缓存取后备缓冲的语义说明 |
+**一行补丁一个 `Vivy patch:` 提交**，`git log upstream/main..vivy` 就是补丁队列；补丁标题与
+`docs/internal/mewui.md` 的表格行一一对应。另有 `Vivy fork: 工程接入`（本文件与
+`Directory.Build.props`）与文档提交。
+
+不要把多个补丁压进一个提交：那样升级时无法单独删除某个补丁。删补丁 = 删一个提交，
+重写补丁 = 只改一个提交。
 
 2026-12-05 之前，本 fork 的历史是整棵树导入，与上游**没有共同祖先**，`git rebase upstream/main`
 实际不可用（会把整棵树当新增文件重放）。那次同步改为「在 `upstream/main` 上逐个重放补丁」，
