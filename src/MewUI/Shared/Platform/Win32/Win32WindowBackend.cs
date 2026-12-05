@@ -833,9 +833,27 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         switch (msg)
         {
             case WindowMessages.WM_SETCURSOR:
+            {
+                int hitArea = (int)((long)lParam & 0xFFFF);
+
+                // NC resize band (HTLEFT..HTBOTTOMRIGHT = 10..17, contiguous): DefWindowProc only
+                // swaps in the sizing cursor for windows with WS_THICKFRAME — borderless windows are
+                // WS_POPUP, so the cursor has to be set here.
+                if (hitArea is >= 10 and <= 17)
+                {
+                    User32.SetCursor(LoadCursorHandle(hitArea switch
+                    {
+                        10 or 11 => CursorType.SizeWE,   // HTLEFT / HTRIGHT
+                        12 or 15 => CursorType.SizeNS,   // HTTOP / HTBOTTOM
+                        13 or 17 => CursorType.SizeNWSE, // HTTOPLEFT / HTBOTTOMRIGHT
+                        _ => CursorType.SizeNESW,        // HTTOPRIGHT / HTBOTTOMLEFT
+                    }));
+                    return 1;
+                }
+
                 // For a client-area hit, apply our cursor (or hide it) and return TRUE to prevent
                 // DefWindowProc from resetting it to the arrow on every move.
-                if ((lParam & 0xFFFF) == 1 /* HTCLIENT */)
+                if (hitArea == 1 /* HTCLIENT */)
                 {
                     if (_cursorHidden)
                     {
@@ -849,6 +867,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
                     }
                 }
                 return User32.DefWindowProc(Handle, msg, wParam, lParam);
+            }
 
             case WindowMessages.WM_NCHITTEST:
                 if (Window.IsInputTransparentSurface)
@@ -859,11 +878,32 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
                 }
                 if (_allowsTransparency)
                 {
-                    return HandleNcHitTest(lParam);
+                    return HandleNcHitTest(lParam, 12);
                 }
                 if (_extendTitleBarHeight > 0)
                 {
                     return HandleExtendedTitleBarHitTest(lParam);
+                }
+                if (Window.Borderless)
+                {
+                    // WS_POPUP 没有 NC 边框，客户区铺满整个窗口：缩放带必须自己划出来，否则
+                    // 边缘那一圈全归客户区 —— 画在边上的控件（标题栏按钮 / 进度条）会先吃掉按下，
+                    // 而客户区另一套 resize 光标判定照旧生效，两边对不上。
+                    // 报成 NC 之后由系统接手：按下即进缩放循环，客户区根本收不到这次点击。
+                    return HandleNcHitTest(lParam, 6);
+                }
+                return User32.DefWindowProc(Handle, msg, wParam, lParam);
+
+            case WindowMessages.WM_NCMOUSEMOVE:
+                // Pointer is over a non-client area (borderless resize band / extended title bar): the
+                // client gets no more WM_MOUSEMOVE, so the hover chain must be dropped here — otherwise
+                // the last client-side position keeps being treated as "hovering" (control bar stays
+                // expanded while the pointer sits in the resize band). mpv behaves the same way: it
+                // handles only WM_MOUSEMOVE, NC moves never reach the input context (w32_common.c).
+                if (Window.MouseOverElement is not null)
+                {
+                    _isTrackingMouseLeave = false;
+                    WindowInputRouter.UpdateMouseOver(Window, null);
                 }
                 return User32.DefWindowProc(Handle, msg, wParam, lParam);
 
@@ -2591,7 +2631,12 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         return 0;
     }
 
-    private nint HandleNcHitTest(nint lParam)
+    /// <summary>
+    /// 客户区四周的缩放带命中：返回 HTLEFT..HTBOTTOMRIGHT（不是缩放带则 HTCLIENT）。
+    /// <paramref name="gripDip"/> 是缩放带宽度（DIP）：透明窗口留的是阴影那一圈（12），
+    /// 无边框窗口是普通缩放带（6）。
+    /// </summary>
+    private nint HandleNcHitTest(nint lParam, int gripDip)
     {
         const int HTNOWHERE = 0;
         const int HTCLIENT = 1;
@@ -2625,11 +2670,12 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         if (pt.x < 0 || pt.y < 0 || pt.x >= w || pt.y >= h)
             return HTNOWHERE;
 
-        // Resize border detection for transparent windows (shadow area).
+        // Resize border detection: transparent windows use the shadow extent, borderless the normal grip.
         double dpiScale = GetDpiForWindow(Handle) / 96.0;
-        int grip = Math.Max(1, (int)(12 * dpiScale)); // shadow extent area
+        int grip = Math.Max(1, (int)(gripDip * dpiScale));
 
-        if (Window.WindowState != Controls.WindowState.Maximized && Window.WindowSize.IsResizable)
+        if (Window.WindowState is not (Controls.WindowState.Maximized or Controls.WindowState.FullScreen)
+            && Window.WindowSize.IsResizable)
         {
             bool left = pt.x < grip;
             bool right = pt.x >= w - grip;
@@ -3421,6 +3467,16 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
 
         _cursorHidden = false;
 
+        _currentCursor = LoadCursorHandle(cursorType);
+        User32.SetCursor(_currentCursor);
+    }
+
+    /// <summary>
+    /// 装载系统光标句柄。不改 <c>_currentCursor</c>：NC 缩放带的光标只在这一次 WM_SETCURSOR 里用，
+    /// 记下来会污染客户区下一次的默认光标。
+    /// </summary>
+    private static nint LoadCursorHandle(CursorType cursorType)
+    {
         nint id = cursorType switch
         {
             CursorType.Arrow => SystemCursors.IDC_ARROW,
@@ -3439,8 +3495,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             _ => SystemCursors.IDC_ARROW,
         };
 
-        _currentCursor = User32.LoadCursor(0, id);
-        User32.SetCursor(_currentCursor);
+        return User32.LoadCursor(0, id);
     }
 
     public void SetImeMode(ImeMode mode)
