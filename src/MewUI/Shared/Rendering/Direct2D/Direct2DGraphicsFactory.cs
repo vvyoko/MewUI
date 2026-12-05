@@ -1069,7 +1069,10 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 stereo: 0,
                 sampleDesc: new DXGI_SAMPLE_DESC(count: 1, quality: 0),
                 bufferUsage: Dxgi.DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                bufferCount: 2,
+                // 3 = mpv 的 swapchain_depth(2)+1。2 缓冲时外部渲染器写"仍被 DXGI/DWM 占着"的
+                // 后备缓冲会隐式等约一个刷新周期（实测全屏尖峰里 +15.6ms 的等待），多一块留余量。
+                // 透明合成分支共用同一份 desc，也取 3；该分支在本 fork 已无消费者。
+                bufferCount: 3,
                 // STRETCH for both: composition swap-chains reject DXGI_SCALING_NONE
                 // (DXGI_ERROR_INVALID_CALL - flip-hwnd only), and BitBlt needs STRETCH too.
                 scaling: DXGI_SCALING.STRETCH,
@@ -1296,7 +1299,7 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             // resize can expose a blank transparent frame before the first present.
             int hr = Dxgi.ResizeBuffers(
                 entry.SwapChain,
-                bufferCount: 2,
+                bufferCount: 3,
                 width,
                 height,
                 D2D1.DXGI_FORMAT_B8G8R8A8_UNORM,
