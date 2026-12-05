@@ -259,6 +259,22 @@ public sealed class Application
     public static bool IsRunning => _current != null;
 
     /// <summary>
+    /// Whether windows host their popups (menus, tooltips, drop-downs) in separate OS windows that may
+    /// extend beyond the client area. Set false before windows are shown to draw popups inside each
+    /// window's own surface: the first popup then costs no OS surface creation, at the price of being
+    /// clipped to the client area.
+    /// </summary>
+    /// <remarks>
+    /// Platform hosts without OS windows (headless, browser, framebuffer) leave it false. Changing it
+    /// affects popups opened afterwards; ones already open keep the host they were placed with.
+    /// </remarks>
+    public static bool UseNativePopups
+    {
+        get => PopupManager.PreferNativePopups;
+        set => PopupManager.PreferNativePopups = value;
+    }
+
+    /// <summary>
     /// Gets the active platform host responsible for windowing and input.
     /// </summary>
     internal IPlatformHost PlatformHost { get; }
