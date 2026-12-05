@@ -58,4 +58,5 @@ Receiver: `Window` and derived types (`where T : Window`).
 | `Title(string value)` | `Title` | Sets the window title. |
 | `Topmost(bool value = true)` | `Topmost` | Sets whether the window stays on top of other windows. |
 | `UseLayoutRounding(bool value = true)` | `UseLayoutRounding` | Sets whether layout rounding is enabled. |
+| `UseNativePopups(bool value = true)` | `UseNativePopups` | Sets UseNativePopups. Whether this window hosts its popups (menus, tooltips, drop-downs) in separate OS windows that may extend beyond the client area. False draws them inside this window's own surface: the first popup then costs no OS surface creation, at the price of clipping to the client area. |
 | `WindowState(WindowState value)` | `WindowState` | Sets the window display state. |

@@ -877,6 +877,13 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     /// <summary>Whether showing this window must leave the current activation where it is.</summary>
     internal bool ShowsWithoutActivation => IsNonActivatingSurface || !ShowActivated;
 
+    /// <summary>
+    /// Whether this window hosts its popups (menus, tooltips, drop-downs) in separate OS windows that
+    /// may extend beyond the client area. False draws them inside this window's own surface: the first
+    /// popup then costs no OS surface creation, at the price of clipping to the client area.
+    /// </summary>
+    public bool UseNativePopups { get; set; } = true;
+
     /// <summary>Whether this surface lets the mouse through to whatever is underneath.</summary>
     internal bool IsInputTransparentSurface { get; set; }
 
@@ -3886,7 +3893,7 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     internal Rect GetPopupPlacementRegion(Rect anchorBounds, UIElement? anchorElement = null)
     {
         var clientRegion = new Rect(0, 0, ClientSize.Width, ClientSize.Height);
-        if (!PopupManager.PreferNativePopups || _backend == null || Handle == 0 || !Application.IsRunning)
+        if (!PopupManager.PreferNativePopups || !UseNativePopups || _backend == null || Handle == 0 || !Application.IsRunning)
         {
             return clientRegion;
         }
