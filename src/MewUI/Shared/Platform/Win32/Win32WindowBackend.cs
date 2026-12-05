@@ -1098,6 +1098,29 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             case WindowMessages.WM_MBUTTONUP:
                 return HandleMouseButton(lParam, MouseButton.Middle, isDown: false, isDoubleClickMessage: false);
 
+            case WindowMessages.WM_XBUTTONDOWN:
+            case WindowMessages.WM_XBUTTONUP:
+            case WindowMessages.WM_XBUTTONDBLCLK:
+                {
+                    // Win32 把哪颗侧键放在 HIWORD(wParam)：XBUTTON1=1、XBUTTON2=2。
+                    // 这里之前没有分支，XButton1/2 的消息直接落进 DefWindowProc，
+                    // 宿主收不到 MouseDown —— input.conf 的 MBTN_BACK/FORWARD 因此永远不触发。
+                    int which = (int)((wParam.ToInt64() >> 16) & 0xFFFF);
+                    var button = which switch
+                    {
+                        1 => MouseButton.XButton1,
+                        2 => MouseButton.XButton2,
+                        _ => (MouseButton?)null,
+                    };
+                    if (button is null) return 0;
+
+                    return HandleMouseButton(
+                        lParam,
+                        button.Value,
+                        isDown: msg != WindowMessages.WM_XBUTTONUP,
+                        isDoubleClickMessage: msg == WindowMessages.WM_XBUTTONDBLCLK);
+                }
+
             case WindowMessages.WM_MOUSEMOVE:
                 return HandleMouseMove(lParam);
 
