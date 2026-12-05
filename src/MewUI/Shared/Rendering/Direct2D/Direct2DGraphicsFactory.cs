@@ -1412,7 +1412,16 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             }
 
             uint syncInterval = Application.IsRunning && !Application.Current.RenderLoopSettings.VSyncEnabled ? 0u : 1u;
+            var pacing = Application.IsRunning ? Application.Current.RenderLoopSettings.LoopStats : null;
+            long presentStart = System.Diagnostics.Stopwatch.GetTimestamp();
             int hr = Dxgi.Present(entry.SwapChain, syncInterval, flags: 0);
+            if (pacing is not null)
+            {
+                // 记到循环的读数里（R9-3 不另立一份）：Present 是循环自己量不出来的一段，
+                // 也是 vsync / 队列满时真正卡住的地方。
+                pacing.PresentTicks += System.Diagnostics.Stopwatch.GetTimestamp() - presentStart;
+                pacing.Presents++;
+            }
             return hr;
         }
     }
