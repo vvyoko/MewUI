@@ -76,10 +76,15 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
 
     /// <inheritdoc/>
     public RenderDeviceIdentity RenderIdentity => new(_renderDeviceId, unchecked((uint)_gpuDeviceGeneration));
-    // Opaque windows use ID2D1HwndRenderTarget by default. Windows that render external
-    // DXGI images are promoted to a device-context swap-chain target because those
-    // images need ID2D1DeviceContext bitmap creation and same-device resource binding.
-    private const bool UseSwapChainForOpaqueWindows = false;
+    // 上游默认：不透明窗口用 ID2D1HwndRenderTarget。渲染外部 DXGI 图像的窗口本就要被提升到
+    // device-context 交换链目标（那些图像需要 ID2D1DeviceContext 位图与同设备绑定）。
+    // 本 fork 把不透明窗口也统一走 flip 交换链，两个理由：
+    // 1. HwndRenderTarget 没有 IDXGISwapChain::Present，外部工具（RTSS / 覆盖层 / 捕获）
+    //    看不到这个进程，DWM 侧也只能走重定向表面；
+    // 2. 外部渲染器要「直接画进后备缓冲」（IExternalPresentTarget）：没有交换链就只剩
+    //    「外部画到离屏纹理、D2D 再整帧采样一遍」那条两趟链，多一次整窗 blit
+    //    （实测见 docs/internal/frame-pacing.md §4.5）。
+    private const bool UseSwapChainForOpaqueWindows = true;
 
     private enum WindowTargetMode
     {
@@ -1068,12 +1073,14 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 // STRETCH for both: composition swap-chains reject DXGI_SCALING_NONE
                 // (DXGI_ERROR_INVALID_CALL - flip-hwnd only), and BitBlt needs STRETCH too.
                 scaling: DXGI_SCALING.STRETCH,
-                // Composition (transparent) requires the flip model. Opaque CreateSwapChainForHwnd
-                // windows use the BitBlt model (DISCARD) instead: the flip model composes the
-                // swap-chain directly in DWM, bypassing the redirection bitmap, so live resize shows
-                // a black flash that WM_NCCALCSIZE/WVR_VALIDRECTS cannot fix. BitBlt presents through
-                // the redirection surface, so DWM's resize honors the valid-rects (smooth like GDI).
-                swapEffect: transparentComposition ? DXGI_SWAP_EFFECT.FLIP_SEQUENTIAL : DXGI_SWAP_EFFECT.DISCARD,
+                // Both paths use the flip model. The BitBlt model (DISCARD) was chosen once because flip
+                // composes the swap chain directly in DWM, so live resize can show a black flash that
+                // WM_NCCALCSIZE/WVR_VALIDRECTS cannot fix. It costs far more than that: presenting a window
+                // that draws a per-frame external texture went from 1.8 ms to 14.9 ms per frame (60 fps ->
+                // 53 fps on a 60 Hz screen, measured on a 1850x1040 window), because every present copies the
+                // frame through the redirection surface. Resize smoothness is not worth a permanent frame
+                // time deficit; freeze presenting during the modal move/size loop instead if the flash shows.
+                swapEffect: transparentComposition ? DXGI_SWAP_EFFECT.FLIP_SEQUENTIAL : DXGI_SWAP_EFFECT.FLIP_DISCARD,
                 alphaMode: alphaMode,
                 flags: 0);
 
