@@ -3535,6 +3535,9 @@ public partial class Window : ContentControl, ILayoutRoundingHost
             }
         }
 
+        // 上游在 present 之后触发 FrameRendered（本方法末尾那一行）；早先 Vivy 补丁误以为
+        // 上游没触发又补了一次，导致每帧两遍、UI 帧率读数翻倍。补丁已撤销，记录见 mewui.md。
+
         FrameRendered?.Invoke();
     }
 
