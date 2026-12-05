@@ -27,6 +27,10 @@ internal static partial class D2D1
     internal static readonly Guid IID_IDXGIDevice = new("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
     internal static readonly Guid IID_IDXGISurface = new("cafcb56c-6ac3-4889-bf47-9e23bbd260ec");
 
+    /// <summary>ID3D11Texture2D - the swap-chain back buffer as a D3D11 texture (an external
+    /// renderer paints into it directly).</summary>
+    internal static readonly Guid IID_ID3D11Texture2D = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
+
     /// <summary>D3D11CreateDevice - creates a hardware D3D11 device for D2D 1.1 GPU pipeline.
     /// The returned <c>ID3D11Device</c> can be queried for <c>IDXGIDevice</c>, which feeds
     /// <c>ID2D1Factory1.CreateDevice</c>.</summary>
