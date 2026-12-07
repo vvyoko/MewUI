@@ -20,6 +20,18 @@ public static class HeadlessWindowExtensions
         => Input(window, () => WindowInputRouter.MouseMove(window, position, position,
             leftDown: false, rightDown: false, middleDown: false, modifiers));
 
+    /// <summary>
+    /// Moves the mouse to <paramref name="position"/> with <paramref name="button"/> held, as a drag does.
+    /// Controls that only track movement while a button is down (sliders, split panes) need this:
+    /// <see cref="SendMouseMove(Window, Point, ModifierKeys)"/> always reports no button held.
+    /// </summary>
+    public static void SendMouseMove(this Window window, Point position, MouseButton button, ModifierKeys modifiers = ModifierKeys.None)
+        => Input(window, () => WindowInputRouter.MouseMove(window, position, position,
+            leftDown: button == MouseButton.Left,
+            rightDown: button == MouseButton.Right,
+            middleDown: button == MouseButton.Middle,
+            modifiers));
+
     /// <summary>Presses <paramref name="button"/> at <paramref name="position"/>.</summary>
     public static void SendMouseDown(this Window window, Point position, MouseButton button = MouseButton.Left, ModifierKeys modifiers = ModifierKeys.None)
         => Input(window, () => ButtonCore(window, position, button, isDown: true, clickCount: 1, modifiers));
