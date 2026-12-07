@@ -62,10 +62,13 @@ internal sealed partial class ManagedTextEngine : ITextEngine, IDisposable
                         snapshot.DefaultStyle.BaselineOffset == 0 &&
                         snapshot.Text.AsSpan().IndexOfAny('\r', '\n', '\t') < 0;
 
+        long diagStart = System.Diagnostics.Stopwatch.GetTimestamp();
         using var context = CreateMeasurementContext(snapshot.Dpi);
+        long diagContext = System.Diagnostics.Stopwatch.GetTimestamp();
         if (fastPath)
         {
             var font = GetFont(snapshot.DefaultStyle, snapshot);
+            long diagFont = System.Diagnostics.Stopwatch.GetTimestamp();
             var segments = MeasureFastPathSegments(context, snapshot.Text, font, out var measured);
             double height = ResolveLineHeight(
                 snapshot.Paragraph, GetFontLineHeight(context, font), measured.Height);
@@ -101,8 +104,15 @@ internal sealed partial class ManagedTextEngine : ITextEngine, IDisposable
                 TrimBottom = trimBottom,
                 FastRasterBaseline = rasterBaseline
             };
+            DiagLog.Write(
+                $"text.create '{(snapshot.Text.Length > 12 ? snapshot.Text[..12] + "…" : snapshot.Text)}'"
+                + $" ctx={StopwatchMs(diagStart, diagContext):F1} font={StopwatchMs(diagContext, diagFont):F1}"
+                + $" measure={StopwatchMs(diagFont, System.Diagnostics.Stopwatch.GetTimestamp()):F1}"
+                + $" family='{snapshot.DefaultStyle.FontFamily}' size={snapshot.DefaultStyle.FontSize}");
             return new ManagedTextLayout(this, snapshot, [line], new Size(width, boxHeight), isFastPath: true);
         }
+
+        static double StopwatchMs(long a, long b) => System.Diagnostics.Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
 
         return CreateRunLayout(context, snapshot);
     }
@@ -221,12 +231,17 @@ internal sealed partial class ManagedTextEngine : ITextEngine, IDisposable
             // Decorations are drawn by the text renderer as geometry; baking them into the
             // backend font would double-draw where fonts render them natively (and the cache
             // key intentionally ignores them).
+            long diagFontStart = System.Diagnostics.Stopwatch.GetTimestamp();
             font = _factory.CreateFont(
                 style.FontFamily,
                 style.FontSize,
                 snapshot.Dpi,
                 style.Weight,
                 style.Italic);
+            DiagLog.Write(
+                $"font.create '{style.FontFamily}' size={style.FontSize} dpi={snapshot.Dpi}"
+                + $" weight={style.Weight} italic={style.Italic}"
+                + $" ms={System.Diagnostics.Stopwatch.GetElapsedTime(diagFontStart).TotalMilliseconds:F1}");
             _fonts.Add(key, font);
         }
 

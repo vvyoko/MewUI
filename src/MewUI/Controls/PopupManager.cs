@@ -217,8 +217,11 @@ internal sealed class PopupManager
         // stylesheet, which is what attaching the chrome establishes. Measuring first (as callers used
         // to) sized the popup from unstyled metrics - a zero border thickness that forced a spurious
         // scrollbar, or a fallback font that clipped content.
+        var diagStart = System.Diagnostics.Stopwatch.GetTimestamp();
         PopupHostSupport.AttachChrome(_window, entry);
+        var diagAttach = System.Diagnostics.Stopwatch.GetTimestamp();
         var measuredBounds = SnapPlacementToDevicePixels(MeasurePlacement(entry, measureBounds));
+        var diagMeasure = System.Diagnostics.Stopwatch.GetTimestamp();
         entry.PlacementBounds = measuredBounds;
         entry.Bounds = measuredBounds;
         // Register before showing the native surface: when a sibling popup (submenu) shows and takes
@@ -227,9 +230,18 @@ internal sealed class PopupManager
         // spurious dismiss and the whole chain closes.
         _popups.Add(entry);
         host.Attach(entry, sizeToContent);
+        var diagHostAttach = System.Diagnostics.Stopwatch.GetTimestamp();
         host.Layout(entry);
+        var diagLayout = System.Diagnostics.Stopwatch.GetTimestamp();
 
         _window.Invalidate();
+        var diagEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        static double DMs(long a, long b) => System.Diagnostics.Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
+        DiagLog.Write(
+            $"popup.show attach={DMs(diagStart, diagAttach):F1} measure={DMs(diagAttach, diagMeasure):F1}"
+            + $" hostAttach={DMs(diagMeasure, diagHostAttach):F1} layout={DMs(diagHostAttach, diagLayout):F1}"
+            + $" invalidate={DMs(diagLayout, diagEnd):F1} total={DMs(diagStart, diagEnd):F1}");
         return measuredBounds;
     }
 

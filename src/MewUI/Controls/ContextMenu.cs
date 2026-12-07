@@ -553,15 +553,18 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
             return;
         }
 
+        var diagStart = System.Diagnostics.Stopwatch.GetTimestamp();
         OpenedAtPoint = pinToScreen;
         SetValue(PlacementTargetPropertyKey, placementTarget);
         _capturedCommandTarget = _presetCommandTarget ?? CommandTarget.From(placementTarget);
         _capturedCommandArgument = CommandRouter.ResolveArgument(placementTarget);
 
         UpdateCommandPresentation(window);
+        var diagCommands = System.Diagnostics.Stopwatch.GetTimestamp();
         ResetIcons();
         CloseDescendants(window);
         _parentMenu = null;
+        var diagMisc = System.Diagnostics.Stopwatch.GetTimestamp();
 
         // Placement is measured inside ShowPopup, after the menu is rooted and its style resolves.
         // Measuring here saw an unstyled zero border, so the width came out short by the border the
@@ -569,7 +572,15 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         // landed on it and trimmed the last glyph.
         // A menu at a point has nothing in the window to follow, so it stays where it opened.
         window.ShowPopup(placementTarget, this, w => MeasurePlacement(w, anchorInWindow, placement), pinToScreen: pinToScreen);
+        var diagPopup = System.Diagnostics.Stopwatch.GetTimestamp();
         window.FocusManager.SetFocus(this);
+        var diagEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        static double Ms(long a, long b) => System.Diagnostics.Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
+        DiagLog.Write(
+            $"ctxmenu.show items={Items.Count} commands={Ms(diagStart, diagCommands):F1}"
+            + $" misc={Ms(diagCommands, diagMisc):F1} popup={Ms(diagMisc, diagPopup):F1}"
+            + $" focus={Ms(diagPopup, diagEnd):F1} total={Ms(diagStart, diagEnd):F1}");
     }
 
     private Rect MeasurePlacement(Window window, Rect anchor, MenuPlacement placement)
@@ -831,6 +842,7 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
 
     protected override Size MeasureContent(Size availableSize)
     {
+        var diagStart = System.Diagnostics.Stopwatch.GetTimestamp();
         var borderInset = GetBorderVisualInset();
 
         double height = 0;
@@ -838,8 +850,12 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
 
 
         var factory = GetGraphicsFactory();
+        var diagFactory = System.Diagnostics.Stopwatch.GetTimestamp();
         var style = GetTextRunStyle();
         uint dpi = GetDpi();
+        var diagStyle = System.Diagnostics.Stopwatch.GetTimestamp();
+        double diagFirstText = 0;
+        var diagTextCount = 0;
 
         _maxTextWidth = 0;
         _maxShortcutWidth = 0;
@@ -859,7 +875,10 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
             if (entry is MenuItem item)
             {
                 var text = GetDisplayText(item);
+                long diagItemStart = 0;
+                if (diagTextCount++ == 0) diagItemStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 var size = _textLayouts.Measure(factory, text, dpi, in style, letterSpacing: LetterSpacing);
+                if (diagTextCount == 1) diagFirstText = System.Diagnostics.Stopwatch.GetElapsedTime(diagItemStart).TotalMilliseconds;
                 _maxTextWidth = Math.Max(_maxTextWidth, size.Width);
 
                 var shortcutText = item.GetShortcutDisplayText();
@@ -915,6 +934,12 @@ public sealed partial class ContextMenu : Control, IPopupOwner, ICommandSource, 
         // only elastic column, so it would pay that pixel; a whole-pixel width makes the snap a no-op.
         double dpiScale = GetDpi() / 96.0;
         double snappedW = LayoutRounding.CeilToPixelInt(desired.Width, dpiScale) / dpiScale;
+        static double DMs2(long a, long b) => System.Diagnostics.Stopwatch.GetElapsedTime(a, b).TotalMilliseconds;
+        DiagLog.Write(
+            $"ctxmenu.measure items={Items.Count} total={System.Diagnostics.Stopwatch.GetElapsedTime(diagStart).TotalMilliseconds:F1}"
+            + $" factory={DMs2(diagStart, diagFactory):F1} style={DMs2(diagFactory, diagStyle):F1}"
+            + $" firstText={diagFirstText:F1}"
+            + $" text={_maxTextWidth:F0} shortcut={_hasAnyShortcut}");
         return new Size(snappedW, desired.Height);
     }
 
