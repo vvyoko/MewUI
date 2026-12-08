@@ -656,6 +656,8 @@ internal sealed class PopupManager
             owner.OnPopupClosed(entry.Element, kind);
         }
 
+        _window.RaisePopupClosed(entry.Element, kind);
+
         if (ReferenceEquals(entry.Element, _toolTip))
         {
             _toolTipOwner = null;

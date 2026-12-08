@@ -1412,6 +1412,13 @@ public partial class Window : ContentControl, ILayoutRoundingHost
     public event Action? FrameRendered;
 
     /// <summary>
+    /// Occurs after a popup hosted by this window has closed, whichever path closed it (pointer
+    /// policy, item execution, focus change, or an explicit close). Nested popups report their own
+    /// close; callers that need "the whole thing is gone" compare against the popup they opened.
+    /// </summary>
+    public event Action<UIElement, PopupCloseKind>? PopupClosed;
+
+    /// <summary>
     /// Gets the rendering statistics from the most recent frame.
     /// </summary>
     public RenderStats LastFrameStats { get; private set; }
@@ -3990,6 +3997,10 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     internal void ClosePopup(UIElement popup)
         => _popupManager.ClosePopup(popup, PopupCloseKind.UserInitiated);
+
+    /// <summary>Announces a popup close to <see cref="PopupClosed"/> subscribers.</summary>
+    internal void RaisePopupClosed(UIElement popup, PopupCloseKind kind)
+        => PopupClosed?.Invoke(popup, kind);
 
     internal void ClosePopup(UIElement popup, PopupCloseKind kind)
         => _popupManager.ClosePopup(popup, kind);
