@@ -19,7 +19,7 @@ namespace Aprillz.MewUI.Rendering.Direct2D;
 /// available, and through a layered window (<see cref="Win32TransparencyMode.Bitmap"/>) otherwise.
 /// </remarks>
 public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, ITextBackendFactory, IRenderDevice, IGpuInteropInvalidationSource, IWindowResourceReleaser, IWin32TransparencyCapabilities, IWindowSurfacePresenter,
-    IBackendRenderCacheMaintenance, IPersistentFrameGraphicsFactory, IDisposable
+    IBackendRenderCacheMaintenance, IPersistentFrameGraphicsFactory, IWindowPresentDeferral, IDisposable
 {
     /// <summary>The identifier the backend registers under.</summary>
     public const string BackendIdentifier = "Direct2D";
@@ -73,6 +73,11 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
     private readonly Dictionary<StrokeStyle, nint> _strokeStyles = new();
     private readonly RenderResourceCache _renderResourceCache = new();
     private readonly ulong _renderDeviceId = RenderDeviceIdentity.AllocateDeviceId();
+
+    // Set while a platform draws the frame for a geometry it is about to apply: the frame is drawn
+    // into the (already resized) back buffer but not handed to the compositor until the window
+    // itself has the new geometry.
+    private bool _holdPresent;
 
     /// <inheritdoc/>
     public RenderDeviceIdentity RenderIdentity => new(_renderDeviceId, unchecked((uint)_gpuDeviceGeneration));
@@ -546,7 +551,16 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 var currentDisplay = t is WindowRenderTarget currentWrt
                     ? currentWrt.Surface.DisplayIdentity
                     : displayIdentity;
-                return GetOrCreateCachedWindowTarget(hwnd, t.DpiScale, transparent, currentDisplay);
+                // A window target composes at the surface's pixel size, which is the size the platform
+                // is about to give the window when it draws ahead of a geometry change.
+                bool isWindowTarget = t is WindowRenderTarget;
+                return GetOrCreateCachedWindowTarget(
+                    hwnd,
+                    t.DpiScale,
+                    transparent,
+                    currentDisplay,
+                    isWindowTarget ? t.PixelWidth : 0,
+                    isWindowTarget ? t.PixelHeight : 0);
             });
         ctx.TextTracker = _textTracker;
         return ctx;
@@ -842,11 +856,17 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
         }
     }
 
-    private (nint renderTarget, int generation) GetOrCreateCachedWindowTarget(nint hwnd, double dpiScale, bool transparentComposition = false, PlatformDisplayIdentity displayIdentity = default)
+    private (nint renderTarget, int generation) GetOrCreateCachedWindowTarget(
+        nint hwnd,
+        double dpiScale,
+        bool transparentComposition = false,
+        PlatformDisplayIdentity displayIdentity = default,
+        int pixelWidth = 0,
+        int pixelHeight = 0)
     {
         var rc = D2D1VTable.GetClientRect(hwnd);
-        uint w = (uint)Math.Max(1, rc.Width);
-        uint h = (uint)Math.Max(1, rc.Height);
+        uint w = (uint)Math.Max(1, pixelWidth > 0 ? pixelWidth : rc.Width);
+        uint h = (uint)Math.Max(1, pixelHeight > 0 ? pixelHeight : rc.Height);
         float dpi = (float)(96.0 * dpiScale);
         var presentOptions = GetPresentOptions();
         nint monitor = GetMonitor(hwnd, displayIdentity);
@@ -1073,9 +1093,11 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 // 后备缓冲会隐式等约一个刷新周期（实测全屏尖峰里 +15.6ms 的等待），多一块留余量。
                 // 透明合成分支共用同一份 desc，也取 3；该分支在本 fork 已无消费者。
                 bufferCount: 3,
-                // STRETCH for both: composition swap-chains reject DXGI_SCALING_NONE
-                // (DXGI_ERROR_INVALID_CALL - flip-hwnd only), and BitBlt needs STRETCH too.
-                scaling: DXGI_SCALING.STRETCH,
+                // Composition swap-chains reject NONE, BitBlt needs STRETCH. HWND flip swap-chains take
+                // NONE: when the buffer size briefly differs from the client area (a geometry change
+                // whose content is presented a composition later), the content keeps its own size and is
+                // clipped instead of being scaled, so text is never distorted.
+                scaling: transparentComposition ? DXGI_SCALING.STRETCH : DXGI_SCALING.NONE,
                 // Both paths use the flip model. The BitBlt model (DISCARD) was chosen once because flip
                 // composes the swap chain directly in DWM, so live resize can show a black flash that
                 // WM_NCCALCSIZE/WVR_VALIDRECTS cannot fix. It costs far more than that: presenting a window
@@ -1410,6 +1432,13 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
     {
         lock (_rtLock)
         {
+            // Drawn ahead of a geometry change: the platform presents it once the window has that
+            // geometry (see IWindowPresentDeferral).
+            if (_holdPresent)
+            {
+                return 0;
+            }
+
             if (!_windowTargets.TryGetValue(hwnd, out var entry) || !entry.IsSwapChainBacked || entry.SwapChain == 0)
             {
                 return 0;
@@ -1429,6 +1458,14 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
             return hr;
         }
     }
+
+    bool IWindowPresentDeferral.HoldPresent
+    {
+        get => _holdPresent;
+        set => _holdPresent = value;
+    }
+
+    int IWindowPresentDeferral.PresentHeldFrame(nint hwnd) => PresentCachedWindowTarget(hwnd);
 
     internal bool IsExternalDxgiImageCompatible(nint hwnd, int renderTargetGeneration, Direct2DDxgiSurfaceImage image)
     {

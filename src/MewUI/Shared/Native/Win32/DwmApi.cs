@@ -66,4 +66,12 @@ internal static partial class Dwmapi
 
     [LibraryImport(LibraryName)]
     internal static partial int DwmIsCompositionEnabled(out int pfEnabled);
+
+    /// <summary>
+    /// Blocks until the compositor has finished composing. A window geometry change and the present
+    /// that belongs to it are applied right after this returns, so they land in the same composition
+    /// instead of letting one composition stretch the previous frame onto the new geometry.
+    /// </summary>
+    [LibraryImport(LibraryName)]
+    internal static partial int DwmFlush();
 }

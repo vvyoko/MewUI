@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -329,7 +330,7 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
             var r = mi.rcMonitor;
             const uint SWP_NOZORDER = 0x0004;
             const uint SWP_FRAMECHANGED = 0x0020;
-            User32.SetWindowPos(Handle, 0, r.left, r.top, r.Width, r.Height, SWP_NOZORDER | SWP_FRAMECHANGED);
+            ApplyGeometryPresentingFreshFrame(r.left, r.top, r.Width, r.Height, SWP_NOZORDER | SWP_FRAMECHANGED, presentBeforeResize: true);
         }
     }
 
@@ -343,7 +344,115 @@ internal sealed class Win32WindowBackend : IWindowBackend, IWindowSystemBackdrop
         var r = _savedFullScreenRect;
         const uint SWP_NOZORDER = 0x0004;
         const uint SWP_FRAMECHANGED = 0x0020;
-        User32.SetWindowPos(Handle, 0, r.left, r.top, r.Width, r.Height, SWP_NOZORDER | SWP_FRAMECHANGED);
+        ApplyGeometryPresentingFreshFrame(r.left, r.top, r.Width, r.Height, SWP_NOZORDER | SWP_FRAMECHANGED, presentBeforeResize: false);
+    }
+
+    /// <summary>
+    /// Applies a window rectangle for which the frame at that client size has already been drawn.
+    /// </summary>
+    /// <remarks>
+    /// DWM can compose once with the new geometry and the previous front buffer, and that composition
+    /// cannot be avoided from the window side: whichever of the resize and the present is submitted
+    /// second misses it. What can be chosen is where that one frame shows up. The swap chain uses
+    /// <c>DXGI_SCALING_NONE</c>, so a buffer that does not match the client area is not distorted - it is
+    /// shown 1:1 from the top-left. Presenting on the small-window side of the transition therefore keeps
+    /// the stats panel and the other top-left overlays pixel-identical across that frame and only the
+    /// video extent changes for one refresh: entering presents before the window grows, exiting after it
+    /// shrinks. <c>DwmFlush</c> is a barrier against the previous composition, not a timing threshold, and
+    /// usually makes the resize and the present land in the same composition at all.
+    /// </remarks>
+    private void ApplyGeometryPresentingFreshFrame(int x, int y, int width, int height, uint flags, bool presentBeforeResize)
+    {
+        if (Window.GraphicsFactory is IWindowPresentDeferral deferral
+            && _presented
+            && !_revealPending
+            && User32.IsWindowVisible(Handle)
+            && TryDrawFrameForWindowRect(width, height, deferral))
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            _ = Dwmapi.DwmFlush();
+            long t1 = Stopwatch.GetTimestamp();
+            int hr;
+            long t2, t3;
+            if (presentBeforeResize)
+            {
+                hr = deferral.PresentHeldFrame(Handle);
+                t2 = Stopwatch.GetTimestamp();
+                User32.SetWindowPos(Handle, 0, x, y, width, height, flags);
+                t3 = Stopwatch.GetTimestamp();
+            }
+            else
+            {
+                User32.SetWindowPos(Handle, 0, x, y, width, height, flags);
+                t2 = Stopwatch.GetTimestamp();
+                hr = deferral.PresentHeldFrame(Handle);
+                t3 = Stopwatch.GetTimestamp();
+            }
+            DiagLog.Write(
+                $"[Win32] geometry {width}x{height} ({(presentBeforeResize ? "present-first" : "resize-first")}): " +
+                $"flush={(t1 - t0) * 1000.0 / Stopwatch.Frequency:F2}ms " +
+                $"present={(t2 - t1) * 1000.0 / Stopwatch.Frequency:F2}ms " +
+                $"resize={(t3 - t2) * 1000.0 / Stopwatch.Frequency:F2}ms hr=0x{hr:X8}");
+            return;
+        }
+
+        User32.SetWindowPos(Handle, 0, x, y, width, height, flags);
+    }
+
+    /// <summary>Draws the frame the window shows once it has the given rectangle, without presenting it.</summary>
+    private bool TryDrawFrameForWindowRect(int width, int height, IWindowPresentDeferral deferral)
+    {
+        int clientWidth = width;
+        int clientHeight = height;
+        if (!HasCustomClient)
+        {
+            // The client area of that window rectangle: the frame consumes the difference.
+            uint dpi = Window.Dpi == 0 ? GetDpiForWindow(Handle) : Window.Dpi;
+            var frame = new RECT();
+            Win32DpiApiResolver.AdjustWindowRectExForDpi(ref frame, GetWindowStyle(), false, GetWindowExStyle(), dpi);
+            clientWidth -= frame.Width;
+            clientHeight -= frame.Height;
+        }
+        if (clientWidth <= 0 || clientHeight <= 0)
+        {
+            return false;
+        }
+
+        double dpiScale = Window.DpiScale > 0 ? Window.DpiScale : 1.0;
+        nint hdc = User32.GetDC(Handle);
+        if (hdc == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            Window.SetClientSizeDip(clientWidth / dpiScale, clientHeight / dpiScale);
+            Window.PerformLayout();
+            deferral.HoldPresent = true;
+            try
+            {
+                // The surface carries the target pixel size: the swap chain is resized to it and the
+                // external renderer draws into the new back buffer.
+                Window.RenderFrame(GetHdcSurface(hdc));
+            }
+            finally
+            {
+                deferral.HoldPresent = false;
+            }
+            DiagLog.Write($"[Win32] frame for pending geometry drawn ahead: client {clientWidth}x{clientHeight}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // A frame drawn ahead of the resize is an optimization: fall back to the plain resize.
+            DiagLog.Write($"[Win32] draw for pending geometry failed: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            _ = User32.ReleaseDC(Handle, hdc);
+        }
     }
 
     public void SetCanMinimize(bool value)
