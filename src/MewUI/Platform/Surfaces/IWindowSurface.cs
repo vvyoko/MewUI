@@ -55,3 +55,21 @@ public interface IWindowSurfacePresenter
     /// </summary>
     bool Present(Window window, IWindowSurface surface, double opacity);
 }
+
+/// <summary>
+/// Optional capability of a graphics factory whose window presents can be held back for one frame.
+/// A platform uses it to draw the frame that belongs to a window geometry it is about to apply
+/// before applying it, so the compositor never scales the previous frame onto the new geometry.
+/// </summary>
+internal interface IWindowPresentDeferral
+{
+    /// <summary>
+    /// Gets or sets whether ending a frame draws it but leaves it off screen. A platform sets this
+    /// for the duration of one synchronous draw and clears it right after.
+    /// </summary>
+    bool HoldPresent { get; set; }
+
+    /// <summary>Presents the frame drawn while <see cref="HoldPresent"/> was set.</summary>
+    /// <returns>The platform result of the present, or 0 when there was nothing to present.</returns>
+    int PresentHeldFrame(nint hwnd);
+}
