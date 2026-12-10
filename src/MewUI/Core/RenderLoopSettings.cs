@@ -115,9 +115,9 @@ public sealed class RenderLoopSettings
 
     /// <summary>
     /// Frame rate the loop should hold itself to, or 0 to leave pacing to the backend's presentation.
-    /// <see cref="TargetFps"/> wins when set; otherwise a backend that cannot pace on the display refresh
-    /// holds itself to <paramref name="displayRefreshHz"/> so an animating window neither renders as fast
-    /// as the CPU allows nor gives up the frames a faster screen can show.
+    /// <see cref="TargetFps"/> wins when set; otherwise the loop holds itself to
+    /// <paramref name="displayRefreshHz"/> so an animating window neither renders as fast as the CPU
+    /// allows nor gives up the frames a faster screen can show.
     /// </summary>
     /// <param name="displayRefreshHz">The screen's refresh rate, or 0 when the platform cannot report it.</param>
     internal int EffectiveFrameCap(int displayRefreshHz = 0)
@@ -128,14 +128,11 @@ public sealed class RenderLoopSettings
             return target;
         }
 
-        // Turning VSync off is the request for an unlimited loop, and the only case that leaves the loop
-        // without a rhythm of its own. A backend that blocks in its present reaches that block before the
-        // cap below, so the cap costs it nothing while covering the frames it does not present.
-        if (!VSyncEnabled)
-        {
-            return 0;
-        }
-
+        // With VSync the driver's present *is* the pacer, so this cap never reaches it. Without VSync
+        // the loop has to pace itself, and the rate it paces to is still the screen's, not a constant:
+        // the wait moves from the driver's vblank block to a timer, it does not change how many frames
+        // the screen can take. Reads live (the platform re-reads the monitor), so a window on a 120 Hz
+        // screen paces at 120 and 30 Hz at 30 without anything here being told.
         return displayRefreshHz > 0 ? displayRefreshHz : VSyncFallbackFps;
     }
 
