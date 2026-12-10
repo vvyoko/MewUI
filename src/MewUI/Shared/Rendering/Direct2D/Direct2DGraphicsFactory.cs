@@ -1453,7 +1453,8 @@ public sealed unsafe partial class Direct2DGraphicsFactory : IGraphicsFactory, I
                 // 记到循环的读数里（R9-3 不另立一份）：Present 是循环自己量不出来的一段，
                 // 也是 vsync / 队列满时真正卡住的地方。
                 pacing.PresentTicks += System.Diagnostics.Stopwatch.GetTimestamp() - presentStart;
-                pacing.Presents++;
+                // 失败的 present 没有配速：若将来恢复 VSync 配速判断，把它算进去会跳过帧预算等待。
+                if (hr >= 0) pacing.Presents++;
             }
             return hr;
         }
