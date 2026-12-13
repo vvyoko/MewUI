@@ -13,8 +13,8 @@
 | Vivy fork | <https://github.com/vvyoko/MewUI>（`origin`） |
 | **Vivy 分支** | `vivy`（`origin/vivy`，所有本地补丁都在这里） |
 | `main` | 只跟踪 `upstream/main`，永远不提交本地改动 |
-| 基线 commit | `84dd74c88e752b26177da6c402baeb55a668c575`（2026-12-05 同步） |
-| 上游版本（`build/MewUI.Common.props`） | `0.22.1` |
+| 基线 commit | `97796491709fb87f6026425e06769a44e79f05ee`（2026-12-14 同步 v0.23.0） |
+| 上游版本（`build/MewUI.Common.props`） | `0.23.0` |
 
 - 本目录被 Vivy 仓库的 `.gitignore` 忽略：它有自己的 `.git`，但**不是 submodule**，
   不会把两套历史缠在一起。`src/Vivy/Vivy.csproj` 直接 `ProjectReference` 这里的三个工程，
@@ -39,7 +39,13 @@ git remote add upstream https://github.com/aprillz/MewUI.git
 
 ```powershell
 cd Libraries/MewUI
-git fetch upstream
+git fetch upstream --tags
+
+# 升级前快照：基线 = vivy 当前基于的 upstream 提交（8 位），版本 = 基线处的 MewUIVersion
+git branch vivy-backup/<版本>-<基线短哈希> vivy
+git push origin vivy-backup/<版本>-<基线短哈希>
+
+# 再动 vivy
 git switch main && git merge --ff-only upstream/main   # main 永远与上游一致
 git switch vivy && git rebase upstream/main            # 冲突只可能在补丁文件里
 git push --force-with-lease origin vivy                # rebase 改写了历史，只能强推自己的分支
@@ -47,12 +53,16 @@ cd ../..; dotnet test src/Vivy.Tests/Vivy.Tests.csproj
 dotnet build src/Vivy/Vivy.csproj -c Release
 ```
 
+- 快照分支 `vivy-backup/<上游版本>-<基线短哈希>` 是升级前 `vivy` 的原样副本（例：
+  `vivy-backup/0.22.1-84dd74c8`），只读：不 rebase、不修改，确认新版稳定前不删。
+  术语与完整流程见 `docs/internal/mewui.md` 开头。
+
 - 撞冲突时按「上游的新形态 + Vivy 需要的接缝」重写，别退回旧代码；补丁意图看
   `docs/internal/mewui.md` 的对应行。
 - rebase 完成后回填上表的基线 commit / 版本号，并在 `docs/internal/mewui.md` 追加一条升级记录。
 - 升级验收分两轨，见 `docs/internal/mewui.md` 的「升级验收」：**A 补丁审计**逐个判
-  「删除 / 重写 / 保留」；**B Vivy 跟进**只处理上游 API / 行为变化（Release 构建 + 测试 +
-  运行时冒烟）。构建通过不能代替补丁审计通过。
+  「删除 / 重写 / 保留」；**B Vivy 跟进**只处理上游 API / 行为变化（Release 构建 0 错误 0 警告 +
+  测试 + 运行时冒烟）。构建通过不能代替补丁审计通过。
 - `--force-with-lease` 只对 `origin/vivy` 用：那是 Vivy 自己的分支，改写历史是常态。
 
 ## vivy 分支上的提交
