@@ -211,7 +211,9 @@ internal sealed class PopupChrome : FrameworkElement, IVisualTreeHost
         }
 
         var dpiScale = GetDpi() / 96.0;
-        double radius = LayoutRounding.RoundToPixel(Theme.Metrics.ControlCornerRadius, dpiScale);
+        // The cut has to follow the content's own corners: a popup with a wider radius than the theme metric
+        // would otherwise lose its shadow in the wedge between the two arcs (a bright notch at the corner).
+        double radius = LayoutRounding.RoundToPixel(_child.BackdropCornerRadius.TopLeft, dpiScale);
         int strength = Theme.IsDark ? 128 : 64;
         byte alpha = (byte)(strength * opacity);
 

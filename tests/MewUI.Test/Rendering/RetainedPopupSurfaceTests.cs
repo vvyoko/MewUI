@@ -19,6 +19,33 @@ public sealed class RetainedPopupSurfaceTests
     private const int WIDTH = 200;
     private const int HEIGHT = 160;
 
+    private sealed class ShadowContext : NoOpGraphicsContext
+    {
+        internal double Radius { get; private set; } = double.NaN;
+
+        public override void DrawBoxShadow(Rect bounds, double cornerRadius, double blurRadius,
+            Color shadowColor, double offsetX = 0, double offsetY = 0)
+            => Radius = cornerRadius;
+    }
+
+    [TestMethod]
+    [DataRow(0.0)]
+    [DataRow(14.0)]
+    [DataRow(24.0)]
+    public void PopupShadow_UsesTheContentsCornersRatherThanTheThemeMetric(double radius)
+    {
+        var content = new Border { Width = 100, Height = 80, CornerRadius = radius };
+        var chrome = new PopupChrome(content);
+        chrome.AttachChild();
+        chrome.Measure(new Size(200, 160));
+        chrome.Arrange(new Rect(0, 0, chrome.DesiredSize.Width, chrome.DesiredSize.Height));
+        using var context = new ShadowContext();
+
+        chrome.Render(context);
+
+        Assert.AreEqual(radius, context.Radius);
+    }
+
     private sealed class Tile : Control
     {
         internal Color Fill { get; set; }
