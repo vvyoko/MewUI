@@ -4048,6 +4048,21 @@ public partial class Window : ContentControl, ILayoutRoundingHost
 
     internal void CancelImeComposition() => _backend?.CancelImeComposition();
 
+    /// <summary>
+    /// Sets the native window's IME mode. Call on the UI thread after the native surface is created
+    /// (for example, in Loaded). This is a temporary mode, not a focus policy: text controls may
+    /// change it on gaining or losing focus. Auto restores the platform's normal IME behavior.
+    /// </summary>
+    public void SetImeMode(ImeMode mode)
+    {
+        if (_backend == null || Handle == 0)
+        {
+            throw new InvalidOperationException("The native window has not been created.");
+        }
+
+        _backend.SetImeMode(mode);
+    }
+
     protected override UIElement? OnHitTest(Point point)
     {
         var overlayHit = OverlayLayer.HitTest(point);
