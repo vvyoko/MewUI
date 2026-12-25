@@ -115,7 +115,9 @@ internal static class WindowInputRouter
 
     /// <summary>
     /// The element mouse-over follows for the element under the pointer: during an element capture only the
-    /// captured element and its descendants count, so a drag lights up nothing it passes over.
+    /// captured element and its descendants count, so a drag lights up nothing it passes over. The window
+    /// itself stays under the pointer while hit-testing finds anything in it, so a drag that leaves the
+    /// captured subtree does not report the pointer as having left the window.
     /// </summary>
     internal static UIElement? MouseOverTarget(Window window, UIElement? actualHit)
     {
@@ -125,7 +127,7 @@ internal static class WindowInputRouter
             return actualHit;
         }
 
-        return ReferenceEquals(actualHit, captured) || captured.IsAncestorOf(actualHit) ? actualHit : null;
+        return ReferenceEquals(actualHit, captured) || captured.IsAncestorOf(actualHit) ? actualHit : window;
     }
 
     // Delivers events to the captured element regardless of pointer position. Callers that need

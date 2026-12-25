@@ -23,6 +23,20 @@ public sealed class CaptureHoverTests
     });
 
     [TestMethod]
+    public Task DuringACapture_TheWindow_StaysOverWhileThePointerRemainsInIt() => CaptureScene.RunAsync(async scene =>
+    {
+        var (window, slider, button) = await ShowSliderAndButtonAsync(scene);
+        int leaves = 0;
+        window.MouseLeave += _ => leaves++;
+
+        await scene.PressSliderAsync(window, slider);
+        await scene.Input.MoveAsync(window, CaptureScene.Center(button));
+
+        Assert.IsTrue(window.IsMouseOver, "a drag inside the window cleared the window's mouse-over state");
+        Assert.AreEqual(0, leaves, "a drag inside the window reported MouseLeave on the window");
+    });
+
+    [TestMethod]
     public Task DuringACapture_TheCapturedElement_IsOverOnlyWhileThePointerIsInside() => CaptureScene.RunAsync(async scene =>
     {
         var (window, slider, _) = await ShowSliderAndButtonAsync(scene);
